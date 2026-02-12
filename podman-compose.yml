@@ -1,0 +1,53 @@
+services:
+  ollama:
+    image: docker.io/ollama/ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+  # Auto-pull models after Ollama starts (one-time, idempotent)
+  ollama-init:
+    image: docker.io/ollama/ollama
+    depends_on:
+      - ollama
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "⏳ Waiting for Ollama to be ready..."
+        until curl -s http://ollama:11434/api/tags > /dev/null 2>&1; do
+          sleep 2
+        done
+        echo "✅ Ollama is ready. Pulling models..."
+        ollama pull llama3.2 --host http://ollama:11434
+        echo "✅ llama3.2 ready"
+        ollama pull deepseek-r1:8b --host http://ollama:11434
+        echo "🚀 All models ready!"
+
+  redis:
+    image: docker.io/redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  llm-service:
+    build:
+      context: .
+      dockerfile: Containerfile
+    ports:
+      - "3001:3001"
+    env_file:
+      - .env
+    environment:
+      # Override host URLs with container-internal names
+      - OLLAMA_URL=http://ollama:11434
+      - REDIS_URL=redis://redis:6379
+      - ENVIRONMENT=production
+    depends_on:
+      - ollama
+      - redis
+
+volumes:
+  ollama_data:
+  redis_data:
